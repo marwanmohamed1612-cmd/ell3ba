@@ -298,12 +298,17 @@ function startSession(d){
   const ms=S.modes.filter(m=>m.on!==false&&(!(m.devices||[]).length||m.devices.includes(d.id))).sort((a,b)=>(/multi/i.test(a.name)?1:0)-(/multi/i.test(b.name)?1:0)||a.rate-b.rate);
   if(!ms.length)return toast('No pricing mode for this device');
   try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission();ac()}catch(e){}
-  form('Start – '+d.name,[{k:'m',l:'Pricing mode',t:'select',o:ms.map(m=>[m.id,m.name+' · '+money(m.rate)+'/h'])},{k:'lt',l:'Play type',t:'select',o:[['open','Open time'],['min','Fixed time (minutes)'],['hr','Fixed time (hours)'],['egp','Fixed money (EGP)']]},{k:'lv',l:'Amount: minutes, hours or EGP (e.g. 10, 20, 30 min · 1, 2 hours · 10, 20 EGP). Ignored for open time',t:'number',v:60},{k:'cu',l:'Customer (optional)',t:'select',o:[['','Walk-in'],...S.customers.map(c=>[c.id,c.name+' · '+money(wal(c.id))])]}],v=>{
-    const m=ms.find(x=>x.id===v.m),cd=S.devices.find(x=>x.id===d.id);if(cd&&cd.active)throw new Error('Device already occupied');let lim=null,plan='';
-    if(v.lt==='min'&&v.lv>0){lim=v.lv*60000;plan='Fixed '+v.lv+' min'}
-    if(v.lt==='hr'&&v.lv>0){lim=Math.round(v.lv*3600000);plan='Fixed '+v.lv+' h'}
-    if(v.lt==='egp'&&v.lv>0&&m.rate>0){lim=Math.round(v.lv/m.rate*3600000);plan='Fixed EGP '+v.lv}
-    return Promise.all([col('devices').doc(d.id).update({active:{start:Date.now(),rate:m.rate,mode:m.name,by:me.id,shift:myShift().id,lim,plan,items:[],cust:v.cu||null,cn:v.cu?((S.customers.find(c=>c.id===v.cu)||{}).name||null):null}}),lg('Started session on '+d.name+(plan?' ('+plan+')':''))])})}
+  const DEF={min:60,hr:1,egp:10},LAB={min:'Minutes',hr:'Hours',egp:'Money (EGP)'},box=$('#m');let busy=0;box.className='on';
+  box.innerHTML='<form onsubmit="return false"><h2 style="margin-top:0">'+esc('Start – '+d.name)+'</h2><label>Pricing mode</label><select id="sm">'+ms.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+' · '+money(m.rate)+'/h</option>').join('')+'</select><label>Play type</label><select id="st"><option value="open">Open time</option><option value="min">Fixed time (minutes)</option><option value="hr">Fixed time (hours)</option><option value="egp">Fixed money (EGP)</option></select><div id="sv" style="display:none"><label id="sl"></label><input type="number" id="sa" step="any" min="0"></div><div class="acts"><button type="button" class="btn g" id="x">Cancel</button><button type="button" class="btn" id="ok">Save</button></div></form>';
+  const st=$('#st'),sv=$('#sv'),sa=$('#sa'),sl=$('#sl');
+  st.onchange=()=>{const k=st.value;if(k==='open'){sv.style.display='none'}else{sv.style.display='';sl.textContent=LAB[k];sa.value=DEF[k]}};
+  $('#x').onclick=closeM;
+  $('#ok').onclick=()=>{if(busy)return;const m=ms.find(x=>x.id===$('#sm').value)||ms[0],k=st.value,v=+sa.value;if(k!=='open'&&!(v>0))return toast('Enter an amount');busy=1;
+    fast(()=>{const cd=S.devices.find(x=>x.id===d.id),sh=myShift();if(cd&&cd.active)throw new Error('Device already occupied');if(!sh)throw new Error('Open a shift first');let lim=null,plan='';
+      if(k==='min'){lim=v*60000;plan='Fixed '+v+' min'}
+      if(k==='hr'){lim=Math.round(v*3600000);plan='Fixed '+v+' h'}
+      if(k==='egp'){if(!(m.rate>0))throw new Error('This pricing mode has no rate');lim=Math.round(v/m.rate*3600000);plan='Fixed EGP '+v}
+      return Promise.all([col('devices').doc(d.id).update({active:{start:Date.now(),rate:m.rate,mode:m.name,by:me.id,shift:sh.id,lim,plan,items:[],cust:null,cn:null}}),lg('Started session on '+d.name+(plan?' ('+plan+')':''))])},'Saved').then(ok=>{if(ok)closeM();else busy=0})}}
 function endSession(d){const a=d.active;if(!a)return;const end=Date.now(),ta=cost(a,end),amt=total(a,end),its=a.items||[];
   const rows='<div class="kv"><span>Mode</span><b>'+esc(a.mode)+' · '+money(a.rate)+'/h</b></div><div class="kv"><span>Time</span><b>'+dur(end-a.start)+'</b></div><div class="kv"><span>Time charge</span><b>'+money(ta)+'</b></div>'+its.map(i=>'<div class="kv"><span>'+i.q+'× '+esc(i.n)+'</span><b>'+money(i.p*i.q)+'</b></div>').join('')+'<div class="kv"><span>Total</span><b class="amt">'+money(amt)+'</b></div>';
   const fin=async pay=>{const cd=S.devices.find(x=>x.id===d.id);if(!cd||!cd.active||cd.active.start!==a.start)throw new Error('Session already ended');
