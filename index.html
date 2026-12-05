@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>try{var th=localStorage.getItem('theme');if(th)document.documentElement.setAttribute('data-theme',th)}catch(e){}</script>
+<link rel="preconnect" href="https://oaqdoglfqdzwrkukqdbf.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <title>Ell3ba Station</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ell3ba">
 <style>
@@ -66,6 +67,7 @@ textarea{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line)
 .stat b{font-size:clamp(18px,5.4vw,26px);white-space:nowrap}
 @media(max-width:600px){.top{gap:6px;padding-left:12px;padding-right:12px}.top .btn.s{padding:7px 9px}.top small{display:none}.top .badge{padding:3px 8px}}
 @media(min-width:860px){main{max-width:none;margin:0 0 0 210px;padding-left:max(28px,calc((100% - 1500px)/2));padding-right:max(28px,calc((100% - 1500px)/2))}.grid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}}
+button,select,input,label,.card{touch-action:manipulation}
 </style></head><body>
 <div id="app"><div class="empty">Loading…</div></div><div id="al"></div><div id="m"></div><div id="t"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -76,6 +78,7 @@ let SBC,PROFILE=null;
 const cfgOK=()=>window.SUPABASE_URL&&window.SUPABASE_ANON_KEY&&!/PASTE/i.test(SUPABASE_URL+SUPABASE_ANON_KEY);
 const throwE=r=>{if(r&&r.error)throw new Error(r.error.message||'Request failed');return r};
 const stores={};
+const sj=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
 function store(n){return stores[n]||(stores[n]={name:n,map:new Map(),subs:new Set(),lim:0,ord:false,loaded:false,ch:null,first:true})}
 const rowOf=(n,r)=>n==='profiles'?{id:r.id,data:Object.fromEntries(Object.entries(r).filter(e=>e[0]!=='id')),ts:0}:{id:r.id,data:r.data||{},ts:+r.ts||0};
 function listOf(s){let a=[...s.map.values()];if(s.ord){a.sort((x,y)=>y.ts-x.ts);if(s.lim)a=a.slice(0,s.lim)}return a}
@@ -85,7 +88,7 @@ async function load(s){let q=SBC.from(s.name).select('*');if(s.ord&&s.name!=='pr
   const r=throwE(await q);s.map.clear();(r.data||[]).forEach(x=>s.map.set(x.id,rowOf(s.name,x)));s.loaded=true;emit(s)}
 function listen(s){if(s.ch)return;
   s.ch=SBC.channel('rt-'+s.name).on('postgres_changes',{event:'*',schema:'public',table:s.name},p=>{
-    if(p.eventType==='DELETE')s.map.delete(p.old.id);else{const r=rowOf(s.name,p.new);s.map.set(r.id,r)}emit(s)})
+    if(p.eventType==='DELETE'){if(!s.map.has(p.old.id))return;s.map.delete(p.old.id)}else{const r=rowOf(s.name,p.new),pv=s.map.get(r.id);if(pv&&pv.ts===r.ts&&sj(pv.data)===sj(r.data))return;s.map.set(r.id,r)}emit(s)})
   .subscribe(st=>{if(st==='SUBSCRIBED'){if(s.first)s.first=false;else load(s).catch(()=>{})}})}
 function docAPI(n,id){const s=store(n),prof=n==='profiles',fix=async()=>{try{await load(s)}catch(e){}};
   const put=async(data,isNew,upd)=>{const prev=s.map.get(id),row={id,data,ts:prev?prev.ts:Date.now()};s.map.set(id,row);emit(s);
@@ -244,7 +247,7 @@ let rq;const rr=()=>{clearTimeout(rq);rq=setTimeout(render,70)};
 const LINK=location.href.split('#')[0].split('?')[0];
 const toast=m=>{const t=$('#t');t.textContent=m;t.style.display='block';clearTimeout(t._);t._=setTimeout(()=>t.style.display='none',2600)};
 const run=async(f,ok)=>{try{await f();if(ok)toast('✓ '+ok);return true}catch(e){toast('Failed: '+(e&&e.message||'not allowed'));return false}};
-const fast=async(f,ok)=>{const pr=Promise.resolve().then(f);let early=null;pr.catch(e=>{early=e});await Promise.race([pr.catch(()=>{}),new Promise(r=>setTimeout(r,80))]);if(early){toast('Failed: '+(early.message||'not allowed'));return false}pr.then(()=>{if(ok)toast('✓ '+ok)},e=>toast('Failed: '+(e.message||'not allowed')));return true};
+const fast=async(f,ok)=>{const pr=Promise.resolve().then(f);let early=null;pr.catch(e=>{early=e});await Promise.race([pr.catch(()=>{}),new Promise(r=>setTimeout(r,30))]);if(early){toast('Failed: '+(early.message||'not allowed'));return false}pr.then(()=>{if(ok)toast('✓ '+ok)},e=>toast('Failed: '+(e.message||'not allowed')));return true};
 function closeM(){$('#m').className='';render()}
 function ask(msg,yes,label,sub){const m=$('#m');m.className='on';m.innerHTML='<form><h2 style="margin-top:0">'+esc(msg)+'</h2>'+(sub?'<div class="card" style="margin:12px 0;box-shadow:none">'+sub+'</div>':'')+'<div class="acts"><button type="button" class="btn g" id="x">Cancel</button><button type="button" class="btn d" id="y">'+(label||'Delete')+'</button></div></form>';$('#x').onclick=closeM;$('#y').onclick=async()=>{const y=$('#y');y.disabled=true;y.textContent='Working…';const ok=await fast(yes,'Done');if(ok)closeM();else{y.disabled=false;y.textContent=label||'Delete'}}}
 const col=n=>db.collection(n);
@@ -326,7 +329,7 @@ function addTime(d){const a=d.active;if(!a||!a.lim)return;
     const lim=Math.round((el>=c.lim?el:c.lim)+ms);
     await col('devices').doc(d.id).update({active:{...c,lim,plan:(c.plan||'Fixed')+' + '+lab}});lg('Added '+lab+' to '+d.name)})}
 function addItem(d){itemForm('Add items – '+d.name,async lines=>{const dv=S.devices.find(x=>x.id===d.id);if(!dv||!dv.active)throw new Error('Session already ended');const need=checkLines(lines);
-  await Promise.all(stockOut(need));await col('devices').doc(d.id).update({active:{...dv.active,items:[...(dv.active.items||[]),...lines.map(l=>({n:l.p.name,q:l.qty,p:l.price,c:l.p.cost||0}))]}});lg('Added '+lineTxt(lines)+' to '+d.name)})}
+  await Promise.all([...stockOut(need),col('devices').doc(d.id).update({active:{...dv.active,items:[...(dv.active.items||[]),...lines.map(l=>({n:l.p.name,q:l.qty,p:l.price,c:l.p.cost||0}))]}})]);lg('Added '+lineTxt(lines)+' to '+d.name)})}
 const expForm=()=>form('Add expense',[{k:'name',l:'Description',t:'text'},{k:'amount',l:'Amount',t:'number'}],v=>Promise.all([col('expenses').add({name:v.name,amount:v.amount,by:me.id,shift:(myShift()||{}).id||null,t:Date.now()}),lg('Expense: '+v.name+' '+money(v.amount))]));
 async function exportCSV(){const rows=[['type','date','detail','amount']];
   S.sessions.filter(x=>inR(x.t)&&x.t>=rsAt()).forEach(x=>rows.push(['session',new Date(x.t).toISOString(),x.device+' / '+x.mode,x.amount]));
@@ -338,13 +341,12 @@ function itemForm(title,onGo){const all=topFirst().filter(p=>p.stock>0);if(!all.
   const Qn={},Pr={},isS=!/^Add/.test(title);all.forEach(p=>{Qn[p.id]=0;Pr[p.id]=p.price});let q='',busy=0;const m=$('#m');m.className='on';
   const lines=()=>all.filter(p=>Qn[p.id]>0).map(p=>({p,price:Pr[p.id],qty:Qn[p.id]}));
   const upd=()=>{const L=lines(),t=$('#it'),c=$('#ic');if(t)t.textContent=money(L.reduce((a,l)=>a+(l.price||0)*l.qty,0));if(c)c.textContent=L.reduce((a,l)=>a+l.qty,0)};
-  const card=p=>'<div class="card" style="margin-bottom:10px;padding:12px"><div class="row" style="flex-wrap:nowrap"><div style="min-width:0"><b>'+esc(p.name)+'</b><div class="mut">Stock: '+p.stock+'</div></div><label class="mut" style="margin:0;display:flex;align-items:center;gap:6px;flex:none">EGP<input type="number" step="any" min="0" data-pr="'+p.id+'" value="'+Pr[p.id]+'" style="width:84px;padding:8px"></label></div><div class="row" style="flex-wrap:nowrap;margin-top:10px"><button type="button" class="btn g" style="width:60px" data-d="'+p.id+'">−</button><b style="font-size:22px" data-n="'+p.id+'">'+Qn[p.id]+'</b><button type="button" class="btn" style="width:60px" data-u="'+p.id+'">+</button></div></div>';
+  const card=p=>'<div class="card" style="margin-bottom:10px;padding:12px"><div class="row" style="flex-wrap:nowrap"><div style="min-width:0"><b>'+esc(p.name)+'</b><div class="mut">Stock: '+p.stock+'</div></div><b style="flex:none;font-size:17px">'+money(p.price)+'</b></div><div class="row" style="flex-wrap:nowrap;margin-top:10px"><button type="button" class="btn g" style="width:60px" data-d="'+p.id+'">−</button><b style="font-size:22px" data-n="'+p.id+'">'+Qn[p.id]+'</b><button type="button" class="btn" style="width:60px" data-u="'+p.id+'">+</button></div></div>';
   const fill=()=>{const f=all.filter(p=>!q||p.name.toLowerCase().includes(q));$('#pl').innerHTML=f.map(card).join('')||'<div class="mut" style="padding:20px;text-align:center">No products found</div>'};
   m.innerHTML='<form style="display:flex;flex-direction:column;padding:0;overflow:hidden" onsubmit="return false"><div style="padding:16px 16px 8px"><div class="row" style="flex-wrap:nowrap"><div><h2 style="margin:0">'+esc(isS?'Sell products':title)+'</h2><div class="mut">'+(isS?'Quick sale for walk-in customers':'Added to this session’s bill')+'</div></div><button type="button" class="btn g s" id="x2">✕</button></div><input type="text" id="sr" placeholder="Search products" style="margin-top:10px" autocomplete="off"></div><div id="pl" style="overflow:auto;flex:1;padding:4px 16px 8px;min-height:120px"></div><div style="padding:12px 16px 16px;border-top:1px solid var(--line)"><div class="row" style="flex-wrap:nowrap"><div><div class="mut">Items</div><b id="ic" style="font-size:22px">0</b></div><div style="text-align:right"><div class="mut">Total</div><b class="amt" id="it" style="font-size:24px">EGP 0.00</b></div></div><div class="acts"><button type="button" class="btn g" id="x">Cancel</button><button type="button" class="btn" id="ok">'+(isS?'Complete sale':'Add to session')+'</button></div></div></form>';
   fill();upd();$('#x').onclick=closeM;$('#x2').onclick=closeM;
   $('#sr').oninput=e=>{q=e.target.value.trim().toLowerCase();fill()};
   const pl=$('#pl');
-  pl.oninput=e=>{const id=e.target.dataset.pr;if(id){Pr[id]=+e.target.value||0;upd()}};
   pl.onclick=e=>{const b=e.target.closest?e.target.closest('button'):null;if(!b)return;const id=b.dataset.u||b.dataset.d;if(!id)return;const p=all.find(x=>x.id===id);
     Qn[id]=Math.max(0,Math.min(p.stock,Qn[id]+(b.dataset.u?1:-1)));const n=pl.querySelector('[data-n="'+id+'"]');if(n)n.textContent=Qn[id];upd()};
   $('#ok').onclick=()=>{if(busy)return;const L=lines();if(!L.length)return toast('Choose at least one item');busy=1;fast(()=>onGo(L),'Saved').then(ok=>{if(ok)closeM();else busy=0})}}
@@ -425,14 +427,17 @@ async function roleList(){}
 const TABS={dash:['Home',vDash],shifts:['Shifts',vShifts],products:['Stock',vProducts],customers:['Customers',vCustomers],pricing:['Prices',vPricing],reports:['Reports',vReports],history:['History',vHistory],log:['Log',vLog],users:['Users',vUsers]};
 const IC={"dash": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", "shifts": "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z", "products": "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8", "pricing": "M3 12V4h8l10 10-8 8zM7.5 8.5h.01", "reports": "M5 20V10M12 20V4M19 20v-7", "history": "M4 6h16M4 12h16M4 18h10", "log": "M12 8v4l3 2M3 12a9 9 0 1 0 3-6.7M3 4v4h4", "customers": "M3 7h15a3 3 0 0 1 3 3v8H6a3 3 0 0 1-3-3zM3 7V6a2 2 0 0 1 2-2h11M16 14h.01", "more": "M5 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M17 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0", "users": "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 21c0-4 4-6 8-6s8 2 8 6"};
 const ico=k=>'<svg viewBox="0 0 24 24"><path d="'+IC[k]+'"/></svg>';
+let lastSig='';
 function render(){
+  clearTimeout(rq);
   if(!ready||$('#m').className==='on')return;
   if(isTV())return tvRender();
   if(!admin&&!canW)return joinScreen();
   const keys=admin?Object.keys(TABS):['dash','shifts'];if(!keys.includes(tab))tab='dash';
   {const nd=(NEED[tab]||[]).filter(k=>admin||['sessions','sales','products'].includes(k));if(nd.length)ens2(nd)}
   const prim=admin?['dash','shifts','products','reports']:keys,sec=keys.filter(k=>!prim.includes(k));
-  const y=scrollY;$('#app').innerHTML='<header class="top"><div class="logo">E3</div><div><h1>Ell3ba Station</h1><small>'+esc(me.name||me.email||'')+'</small></div><div class="sp"></div>'+(admin&&pend()?'<button class="btn s" onclick="tab=\'users\';render()">🔔 '+pend()+'</button>':'')+'<button class="btn g s" id="thb" onclick="toggleTheme()" title="Light / Dark">'+(isDark()?'☀️':'🌙')+'</button><button class="btn g s" onclick="tvOn=true;render()">📺</button><button class="btn g s" onclick="setLang()">'+(lang==='ar'?'EN':'ع')+'</button><span class="badge '+(admin?'':'u')+'">'+(admin?'ADMIN':'STAFF')+'</span><button class="btn g s" onclick="logout()" title="Sign out">⎋</button></header><nav class="bn">'+keys.map(k=>'<button class="'+(tab===k?'on':'')+(prim.includes(k)?'':' sec')+'" onclick="tab=\''+k+'\';render()">'+ico(k)+'<span>'+TABS[k][0]+'</span></button>').join('')+(sec.length?'<button class="mb'+(sec.includes(tab)?' on':'')+'" onclick="moreMenu()">'+ico('more')+'<span>More</span></button>':'')+'</nav><main>'+(canW||admin?'':'<div class="card" style="margin-bottom:12px">👀 You have view-only access. Ask the owner to make you a Contributor so you can start sessions and shifts.</div>')+TABS[tab][1]()+'</main><footer>Ell3ba Station · gaming lounge manager</footer>';
+  const sig=[tab,admin,lang,pend(),isDark(),me.name,canW,keys.join()].join('|'),mainHtml=(canW||admin?'':'<div class="card" style="margin-bottom:12px">👀 You have view-only access. Ask the owner to make you a Contributor so you can start sessions and shifts.</div>')+TABS[tab][1](),y=scrollY,mn=document.querySelector('#app>main');
+  if(mn&&sig===lastSig)mn.innerHTML=mainHtml;else{lastSig=sig;$('#app').innerHTML='<header class="top"><div class="logo">E3</div><div><h1>Ell3ba Station</h1><small>'+esc(me.name||me.email||'')+'</small></div><div class="sp"></div>'+(admin&&pend()?'<button class="btn s" onclick="tab=\'users\';render()">🔔 '+pend()+'</button>':'')+'<button class="btn g s" id="thb" onclick="toggleTheme()" title="Light / Dark">'+(isDark()?'☀️':'🌙')+'</button><button class="btn g s" onclick="tvOn=true;render()">📺</button><button class="btn g s" onclick="setLang()">'+(lang==='ar'?'EN':'ع')+'</button><span class="badge '+(admin?'':'u')+'">'+(admin?'ADMIN':'STAFF')+'</span><button class="btn g s" onclick="logout()" title="Sign out">⎋</button></header><nav class="bn">'+keys.map(k=>'<button class="'+(tab===k?'on':'')+(prim.includes(k)?'':' sec')+'" onclick="tab=\''+k+'\';render()">'+ico(k)+'<span>'+TABS[k][0]+'</span></button>').join('')+(sec.length?'<button class="mb'+(sec.includes(tab)?' on':'')+'" onclick="moreMenu()">'+ico('more')+'<span>More</span></button>':'')+'</nav><main>'+mainHtml+'</main><footer>Ell3ba Station · gaming lounge manager</footer>'}
   if(tab==='users'){roleList();drawQR()}scrollTo(0,y);rendered=true}
 (function(){const m=document.getElementById('m');let y=0,on=false;new MutationObserver(()=>{const o=m.classList.contains('on');if(o&&!on){on=true;y=window.scrollY;document.body.style.cssText='position:fixed;top:-'+y+'px;left:0;right:0;width:100%'}else if(!o&&on){on=false;document.body.style.cssText='';window.scrollTo(0,y)}}).observe(m,{attributes:true,attributeFilter:['class']})})();
 authStart();
